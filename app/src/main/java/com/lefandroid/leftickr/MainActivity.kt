@@ -77,10 +77,12 @@ fun InstellingenScherm(onStartOfUpdate: () -> Unit, onStopBalk: () -> Unit) {
 
     var snelheid by remember { mutableFloatStateOf(prefs.getFloat("snelheid", 60f)) }
     var tekstGrootte by remember { mutableFloatStateOf(prefs.getFloat("grootte", 18f)) }
-    var rssUrl by remember { mutableStateOf(prefs.getString("rss_url", "https://nu.nl") ?: "") }
+    var rssUrl by remember {
+        mutableStateOf(prefs.getString("rss_url", "https://feeds.nos.nl/nosnieuwsalgemeen") ?: "")
+    }
     var gekozenKleur by remember { mutableIntStateOf(prefs.getInt("kleur", Color.White.toArgb())) }
     var gekozenFont by remember { mutableStateOf(prefs.getString("font", "Standaard") ?: "Standaard") }
-    var isVetgedrukt by remember { mutableStateOf(prefs.getBoolean("bold", false)) } // Standaard NIET bold!
+    var isVetgedrukt by remember { mutableStateOf(prefs.getBoolean("bold", false)) }
     var heeftToestemming by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
 
     Column(
@@ -102,14 +104,14 @@ fun InstellingenScherm(onStartOfUpdate: () -> Unit, onStopBalk: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val presets = listOf(
-                "NU.nl" to "https://nu.nl",
-                "NOS" to "https://nos.nl",
-                "Brabant" to "https://omroepbrabant.nl",
-                "Tweakers" to "https://feedburner.com"
+                "NOS" to "https://feeds.nos.nl/nosnieuwsalgemeen",
+                "NU.nl" to "https://www.nu.nl/rss/Algemeen",
+                "Brabant" to "https://www.omroepbrabant.nl/rss",
+                "Tweakers" to "https://tweakers.net/feeds/redactieblogs.xml"
             )
             presets.forEach { (naam, url) ->
                 FilterChip(
-                    selected = rssUrl == url,
+                    selected = rssUrl.trim() == url,
                     onClick = { rssUrl = url },
                     label = { Text(naam) }
                 )
@@ -128,7 +130,6 @@ fun InstellingenScherm(onStartOfUpdate: () -> Unit, onStopBalk: () -> Unit) {
         Text("Scrollsnelheid: ${snelheid.toInt()}", color = Color.White)
         Slider(value = snelheid, onValueChange = { snelheid = it }, valueRange = 20f..150f)
 
-        // Lettergrootte nu vanaf 8 sp!
         Text("Lettergrootte: ${tekstGrootte.toInt()} sp", color = Color.White)
         Slider(value = tekstGrootte, onValueChange = { tekstGrootte = it }, valueRange = 8f..32f)
 
@@ -178,7 +179,6 @@ fun InstellingenScherm(onStartOfUpdate: () -> Unit, onStopBalk: () -> Unit) {
         ) {
             Text(if (heeftToestemming) "Opslaan & Balk Starten" else "Toestemming Instellen")
         }
-
 
         OutlinedButton(onClick = onStopBalk, modifier = Modifier.fillMaxWidth()) {
             Text("Zwevende Balk Sluiten", color = Color.Red)

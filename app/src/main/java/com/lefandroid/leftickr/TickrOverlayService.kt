@@ -9,11 +9,11 @@ import android.os.Build
 import android.os.IBinder
 import android.view.Gravity
 import android.view.WindowManager
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -32,9 +33,6 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import kotlinx.coroutines.*
-import java.net.URL
-
-data class NieuwsItem(val titel: String, val link: String)
 
 class TickrOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
     private lateinit var windowManager: WindowManager
@@ -63,8 +61,8 @@ class TickrOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
 
     private fun startNieuwsOphaler() {
         val prefs = getSharedPreferences("tickr_prefs", Context.MODE_PRIVATE)
-        val rssUrl = prefs.getString("rss_url", "https://nu.nl")?.trim()
-            ?.ifEmpty { "https://nu.nl" } ?: "https://nu.nl"
+        val rssUrl = prefs.getString("rss_url", "https://nos.nl")?.trim()
+            ?.ifEmpty { "https://nos.nl" } ?: "https://nos.nl"
 
         serviceScope.launch {
             while (isActive) {
@@ -86,14 +84,10 @@ class TickrOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
-        val melding = builder
-            .setContentTitle("LEFTickr is actief")
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .build()
+        val melding = builder.setContentTitle("LEFTickr is actief").setSmallIcon(android.R.drawable.ic_dialog_info).build()
         startForeground(1, melding)
     }
 
-    @OptIn(ExperimentalFoundationApi::class)
     private fun toonZwevendeBalk() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         val prefs = getSharedPreferences("tickr_prefs", Context.MODE_PRIVATE)
@@ -124,11 +118,31 @@ class TickrOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
             setViewTreeSavedStateRegistryOwner(this@TickrOverlayService)
 
             setContent {
+                val scrollState = rememberScrollState()
+                val density = LocalDensity.current
+
+                LaunchedEffect(nieuwsLijstState.size, snelheid) {
+                    if (nieuwsLijstState.isNotEmpty()) {
+                        var laatsteTijd = withFrameNanos { it }
+                        while (isActive) {
+                            val huidigeTijd = withFrameNanos { it }
+                            val deltaSec = (huidigeTijd - laatsteTijd) / 1_000_000_000f
+                            laatsteTijd = huidigeTijd
+
+                            val pixelsPerSec = with(density) { snelheid.dp.toPx() }
+                            val stap = (pixelsPerSec * deltaSec).toInt().coerceAtLeast(1)
+
+                            if (scrollState.maxValue > 0) {
+                                if (scrollState.value >= scrollState.maxValue) scrollState.scrollTo(0)
+                                else scrollState.scrollTo(scrollState.value + stap)
+                            }
+                            delay(16L)
+                        }
+                    }
+                }
+
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color.Transparent)
-                        .padding(vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth().background(Color.Transparent).padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -147,19 +161,13 @@ class TickrOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
 
                     Box(modifier = Modifier.weight(1f)) {
                         if (nieuwsLijstState.isEmpty()) {
-                            Text(
-                                text = "Nieuws ophalen...",
-                                color = tekstKleur,
-                                fontSize = grootte.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Text("Nieuws ophalen...", color = tekstKleur, fontSize = grootte.sp, fontWeight = gewicht)
                         } else {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .basicMarquee(iterations = Int.MAX_VALUE, velocity = snelheid.dp),
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(scrollState, enabled = false),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Spacer(modifier = Modifier.width(360.dp))
                                 nieuwsLijstState.forEach { item ->
                                     Text(
                                         text = item.titel,
@@ -179,6 +187,7 @@ class TickrOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
                                     )
                                     Text(" +++ ", color = Color.Red, fontSize = grootte.sp, fontWeight = gewicht)
                                 }
+                                Spacer(modifier = Modifier.width(360.dp))
                             }
                         }
                     }
@@ -196,26 +205,4 @@ class TickrOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
-}
-
-suspend fun haalNieuwsOp(feedUrl: String): List<NieuwsItem> = withContext(Dispatchers.IO) {
-    val resultaten = mutableListOf<NieuwsItem>()
-    try {
-        val tekst = URL(feedUrl).readText()
-        val ruweItems = tekst.split("<item>").drop(1).take(12)
-        for (blok in ruweItems) {
-            val titel = blok.substringAfter("<title>", "").substringBefore("</title>", "")
-                .replace("<![CDATA[", "").replace("]]>", "")
-                .replace("&amp;", "&").replace("&quot;", "\"").replace("&#039;", "'").trim()
-            val link = blok.substringAfter("<link>", "").substringBefore("</link>", "")
-                .replace("<![CDATA[", "").replace("]]>", "").trim()
-            if (titel.isNotEmpty()) resultaten.add(NieuwsItem(titel, link.ifEmpty { feedUrl }))
-        }
-        if (resultaten.isEmpty()) {
-            resultaten.add(NieuwsItem("Geen items gevonden op $feedUrl", feedUrl))
-        }
-    } catch (e: Exception) {
-        resultaten.add(NieuwsItem("Fout bij feed: ${e.localizedMessage}", feedUrl))
-    }
-    resultaten
 }
